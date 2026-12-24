@@ -49,3 +49,24 @@ test('invalid date and unsupported locale are invalid input', () => {
 });
 test('malformed weekday rows are invalid input', () =>
   assert.match(run({ ...ja, observed: { ...ja.observed, weekdays: ['月'] } }, 2), /seven weekdays/));
+
+test('calendar elapsed changes at board midnight, not at UTC midnight', () => {
+  const trace = {kind:'calendar-elapsed', since:'2026-12-23', timeZone:'America/Fortaleza'};
+  assert.deepEqual(run({...trace, asOf:'2026-12-24T02:59:59Z', observedDays:0}, 0), []);
+  assert.deepEqual(run({...trace, asOf:'2026-12-24T03:00:00Z', observedDays:0}, 1), ['observedDays']);
+  assert.deepEqual(run({...trace, asOf:'2026-12-24T00:00:00-03:00', observedDays:1}, 0), []);
+});
+test('spring and autumn clock shifts still count civil dates', () => {
+  const trace = {kind:'calendar-elapsed', timeZone:'America/New_York'};
+  assert.deepEqual(run({...trace,since:'2026-03-08',asOf:'2026-03-09T04:00:00Z',observedDays:1},0), []);
+  assert.deepEqual(run({...trace,since:'2026-11-01',asOf:'2026-11-02T04:00:00Z',observedDays:0},0), []);
+  assert.deepEqual(run({...trace,since:'2026-11-01',asOf:'2026-11-02T05:00:00Z',observedDays:1},0), []);
+});
+test('future dates clamp to zero; invalid dates, missing offsets and zones fail', () => {
+  const trace = {kind:'calendar-elapsed',since:'2026-12-25',asOf:'2026-12-24T03:00:00Z',timeZone:'America/Fortaleza',observedDays:0};
+  assert.deepEqual(run(trace,0), []);
+  assert.match(run({...trace,since:'2026-02-30'},2), /does not exist/);
+  assert.match(run({...trace,asOf:'2026-12-24T03:00:00'},2), /offset/);
+  assert.match(run({...trace,asOf:'2026-02-30T03:00:00Z'},2), /does not exist/);
+  assert.match(run({...trace,timeZone:'No/Such_Zone'},2), /time zone/i);
+});

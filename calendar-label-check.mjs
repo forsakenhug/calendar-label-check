@@ -12,6 +12,30 @@ function isoDate(value) {
   }
   return date;
 }
+function calendarElapsed(trace) {
+  const { since, asOf, timeZone, observedDays } = trace;
+  if (typeof timeZone !== 'string' || !timeZone || /^[+-]/.test(timeZone)) {
+    throw new Error('timeZone must be an IANA timezone name');
+  }
+  const formatter = new Intl.DateTimeFormat('en-CA', { timeZone, calendar: 'gregory',
+    numberingSystem: 'latn', year: 'numeric', month: '2-digit', day: '2-digit' });
+  const instant = typeof asOf === 'string' &&
+    /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(asOf);
+  if (!instant || !Number.isFinite(Date.parse(asOf))) throw new Error('asOf must include a timezone offset or Z');
+  isoDate(instant[1]);
+  if (!Number.isSafeInteger(observedDays) || observedDays < 0) {
+    throw new Error('observedDays must be a non-negative safe integer');
+  }
+  const parts = Object.fromEntries(formatter.formatToParts(new Date(asOf)).map(x => [x.type, x.value]));
+  const localDate = [parts.year.padStart(4,'0'), parts.month, parts.day].join('-');
+  if ([since, localDate, instant[1]].some(x => typeof x !== 'string' || !/^[1-9]\d{3}-/.test(x))) {
+    throw new Error('calendar elapsed dates must be in years 1000 to 9999');
+  }
+  const expected = Math.max(0, (+isoDate(localDate) - +isoDate(since)) / 86400000);
+  return observedDays === expected ? [] : [{ field:'observedDays', expected, actual:observedDays }];
+}
+
+
 function check(trace) {
   if (!trace || typeof trace.locale !== 'string' ||
       Intl.DateTimeFormat.supportedLocalesOf([trace.locale]).length !== 1) {
@@ -43,7 +67,8 @@ function check(trace) {
 
 try {
   if (process.argv.length !== 3) throw new Error('usage: node calendar-label-check.mjs capture.json');
-  const differences = check(JSON.parse(readFileSync(process.argv[2], 'utf8').replace(/^\uFEFF/, '')));
+  const trace = JSON.parse(readFileSync(process.argv[2], 'utf8').replace(/^\uFEFF/, ''));
+  const differences = trace?.kind === 'calendar-elapsed' ? calendarElapsed(trace) : check(trace);
   console.log(JSON.stringify({ differences }, null, 2));
   process.exitCode = differences.length ? 1 : 0;
 } catch (error) {
